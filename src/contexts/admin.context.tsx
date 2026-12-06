@@ -25,54 +25,70 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({
   const backendUri = process.env.NEXT_PUBLIC_BACKEND_URI;
   const [loading, setLoading] = useState<boolean>(true);
   const [admin, setAdmin] = useState<AdminProps | null>(null);
+
   useEffect(() => {
+    let active = true;
+
     const fetchAdmin = async () => {
+      setLoading(true);
+
       try {
-        let isAdmin;
-        setLoading(true);
-        const res1 = await axios.get("/api/admin", { withCredentials: true });
-        const data1 = res1.data;
-        console.log("Admin check response: ", data1);
-        if (res1.status === 200) {
-          if (data1.success) {
-            isAdmin = data1.isAdmin;
-          } else {
-            isAdmin = data1.isAdmin;
-          }
+        if (!backendUri) {
+          throw new Error("Backend URL is not configured");
         }
 
-        if (isAdmin) {
-          const response = await axios.get(`${backendUri}/api/admin`, {
-            withCredentials: true,
-          });
-          const data = response.data;
-          if (response.status === 200) {
-            if (data.success) {
-              const adminData = data.admin;
+        // Call the actual Express backend directly.
+        // The backend must verify the admin JWT and role.
+        const { data } = await axios.get(`${backendUri}/api/admin`, {
+          withCredentials: true,
+        });
 
-              setAdmin({
-                name: adminData.name,
-                username: adminData.username,
-                email: adminData.email,
-                adminType: adminData.adminType,
-                displayPicture: adminData.displayPicture,
-                createdAt: adminData.createdAt || null,
-                updatedAt: adminData.updatedAt || null,
-              });
-            } else {
-              toast.info(data.message);
-            }
-          }
+        if (!active) return;
+
+        if (data.success && data.admin) {
+          const adminData = data.admin;
+
+          setAdmin({
+            name: adminData.name,
+            username: adminData.username,
+            email: adminData.email,
+            adminType: adminData.adminType,
+            displayPicture: adminData.displayPicture,
+            createdAt: adminData.createdAt,
+            updatedAt: adminData.updatedAt,
+          });
         } else {
-          return toast.info(data1.message);
+          setAdmin(null);
         }
       } catch (error) {
-        console.error(`Error fetching admin data: ${error}`);
-        toast.error("Failed to fetch admin data. Please try again.");
+        if (!active) return;
+
+        setAdmin(null);
+
+        if (axios.isAxiosError(error)) {
+          if (error.response?.status !== 401) {
+            console.error(
+              "Admin session error:",
+              error.response?.data ?? error.message,
+            );
+          }
+        } else {
+          console.error("Admin session error:", error);
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
       }
     };
-    fetchAdmin().finally(() => setLoading(false));
-  }, []);
+
+    fetchAdmin();
+
+    return () => {
+      active = false;
+    };
+  }, [backendUri]);
+
   return (
     <AdminContext.Provider value={{ admin, setAdmin, loading, setLoading }}>
       {children}
